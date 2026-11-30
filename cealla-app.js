@@ -661,7 +661,7 @@ function mount(host) {
   /* ---- views (map built lazily on first show) ---- */
   var mapView = createMapView(app);
   var envIndex = createIndex({
-    title: "Environments of " + esc(CONFIG.title), sub: "Field records &mdash; written entries",
+    title: "Environments of " + esc(CONFIG.title), sub: "Field Records",
     placeholder: "Search by name, adversary, or feature…",
     items: core.envs, types: ENV_TYPES, typeKey: "envType",
     badges: function (e) {
@@ -676,7 +676,7 @@ function mount(host) {
     onToggle: function (e, open) { app.router.replace(open ? "env/" + e._id : "env"); }
   });
   var advIndex = createIndex({
-    title: "Adversaries of " + esc(CONFIG.title), sub: "Field records &mdash; statted adversaries",
+    title: "Adversaries of " + esc(CONFIG.title), sub: "Field Records",
     placeholder: "Search by name, motive, or feature…",
     items: core.advs, types: ADV_TYPES, typeKey: "advType",
     badges: function (a) {
@@ -782,6 +782,11 @@ function mount(host) {
     size();
     W.addEventListener("resize", size);
     W.addEventListener("load", size);
+    /* the site header can change height after its fonts arrive, and
+       entering or leaving browser full screen resizes everything */
+    D.addEventListener("fullscreenchange", size);
+    if (D.fonts && D.fonts.ready) D.fonts.ready.then(size);
+    setTimeout(size, 1500);
   }
 
   fromLocation();
