@@ -45,10 +45,14 @@ var CONFIG = {
   imageOpacity: 1,
   imgW: 4961, imgH: 3508,
   fitMode: "contain",          // "contain" or "fill"
-  gridOpacity: 0.22,
+  /* hex colours — ink grid, ochre for written regions (Gazette palette) */
+  gridColor: "#191517",
+  gridOpacity: 0.16,
+  litColor: "#896d1f",
   litOpacity: 1,
   litWeight: 2,
-  litTint: 0.09,
+  litTint: 0.16,
+  hoverColor: "#191517",
   mask: [],                    // [[colFrom,rowFrom,colTo,rowTo], ...]
 
   linkBase: "/lore/",
@@ -491,8 +495,8 @@ function createMapView(app) {
 
     function style(charted) {
       return charted
-        ? { color: "#5fdce8", weight: CONFIG.litWeight, opacity: CONFIG.litOpacity, fillColor: "#c9f6fa", fillOpacity: CONFIG.litTint }
-        : { color: "#5fdce8", weight: 1, opacity: CONFIG.gridOpacity, fillColor: "#5fdce8", fillOpacity: 0 };
+        ? { color: CONFIG.litColor, weight: CONFIG.litWeight, opacity: CONFIG.litOpacity, fillColor: CONFIG.litColor, fillOpacity: CONFIG.litTint }
+        : { color: CONFIG.gridColor, weight: 1, opacity: CONFIG.gridOpacity, fillColor: CONFIG.gridColor, fillOpacity: 0 };
     }
     function popup(col, row, e) {
       var meta = '<div class="cea-pop-meta"><span>Region ' + hexLabel(col, row) + '</span><span>' +
@@ -511,7 +515,7 @@ function createMapView(app) {
           var opts = style(!!e);
           if (e) { opts.className = "cea-lit"; opts.pane = "ceaLit"; } else { opts.renderer = gridRenderer; }
           var poly = L.polygon(corners(c.x, c.y), opts);
-          poly.on("mouseover", function () { this.setStyle({ color: "#5fdce8", weight: 2, opacity: 1 }); this.bringToFront(); });
+          poly.on("mouseover", function () { this.setStyle({ color: e ? CONFIG.litColor : CONFIG.hoverColor, weight: 2, opacity: 1 }); this.bringToFront(); });
           poly.on("mouseout", function () { this.setStyle(style(!!e)); });
           /* popups for the ~1,500 empty hexes are built only when clicked */
           poly.bindPopup(function () { return popup(col, row, e); }, { autoPanPadding: [30, 30], maxWidth: 340 });
