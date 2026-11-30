@@ -291,11 +291,11 @@ var blocks = NS.blocks = (function () {
     if (tier == null && !type) return "";
     return '<div class="cea-dh-tier">' + (tier != null ? "Tier " + tier + " " : "") + (type || "") + '</div>';
   }
-  /* an entry's own  link  wins; otherwise linkBase + "/" + slug */
+  /* Only an entry's own page (its  link, e.g. a city gazetteer page)
+     gets a "Read the full entry" button. The Atlas is the index now,
+     so linkBase (the old environments page) would only point back here. */
   function pageUrl(e) {
-    if (e.link) return e.link;
-    if (!e.slug) return "";
-    return String(CONFIG.linkBase || "").replace(/\/+$/, "") + "/" + e.slug;
+    return e.link || "";
   }
   function loreLink(e) {
     var u = pageUrl(e);
@@ -1034,19 +1034,41 @@ function mount(host) {
     syncPanelBtn();
   });
 
+  /* Links from the retired pages carry a bare #slug: /environments#jhess
+     and /adversaries#tiyruuk redirect to /atlas?view=env / ?view=adv with
+     the #slug kept, and /world-map#... to /atlas. Work out what it names:
+     an environment, an adversary, a hex (20.13) or a city locale. */
+  function legacyHash(h) {
+    var qv = /[?&]view=([a-z]+)/.exec(location.search);
+    var hint = qv ? qv[1] : "";
+    var env = core.envById[h], adv = core.advById[h];
+    var hex = /^\d+\.\d+$/.test(h) ? h : (env && env.col != null && core.hexByKey[env.col + ":" + env.row] === env ? hexLabel(env.col, env.row) : "");
+    var c = cities.bySlug(startCity) || cities.list()[0];
+    var tries = {
+      env: env && VIEWS.indexOf("env") > -1 ? { view: "env", id: env._id } : null,
+      adv: adv && VIEWS.indexOf("adv") > -1 ? { view: "adv", id: adv._id } : null,
+      map: hex && VIEWS.indexOf("map") > -1 ? { view: "map", id: hex } : null,
+      city: c && cityView && (c.pois || []).some(function (p, i) { return (p.slug || ("poi-" + (i + 1))) === h; })
+            ? { view: "city", id: c.slug + "/" + h } : null
+    };
+    var order = hint === "map" ? ["map", "env", "adv", "city"]
+              : hint === "adv" ? ["adv", "env", "map", "city"]
+              : hint === "city" || (VIEWS.length === 1 && VIEWS[0] === "city") ? ["city"]
+              : ["env", "adv", "map", "city"];
+    for (var i = 0; i < order.length; i++) if (tries[order[i]]) return tries[order[i]];
+    return null;
+  }
+
   /* #/env/slug wins; otherwise ?view=env/slug (for URL redirects, which
      Squarespace may not let carry a #); a bare #locale-slug on a city
      embed opens that locale (the old city widget's links); otherwise
      data-view */
   function fromLocation() {
     var r = parse(location.hash);
+    if (!r && /^#[^\/]/.test(location.hash)) r = legacyHash(decodeURIComponent(location.hash.slice(1)));
     if (!r && !current) {
       var qv = /[?&]view=([^&#]+)/.exec(location.search);
       if (qv) r = parse("#/" + decodeURIComponent(qv[1]));
-    }
-    if (!r && cityView && /^#[^\/]/.test(location.hash)) {
-      var c = cities.bySlug(startCity) || cities.list()[0];
-      if (c) r = { view: "city", id: c.slug + "/" + decodeURIComponent(location.hash.slice(1)) };
     }
     if (r && VIEWS.indexOf(r.view) > -1) show(r.view, r.id);
     else if (!current) show(host.getAttribute("data-view") || VIEWS[0]);
