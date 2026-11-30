@@ -766,6 +766,16 @@ function mount(host) {
     var size = function () {
       var hdr = D.querySelector(sel);
       var h = hdr ? hdr.getBoundingClientRect().height : 0;
+      /* Squarespace often floats the header over the first section
+         (position absolute/fixed). Push the app down by any overlap so
+         its own title bar isn't hidden underneath. */
+      var overlap = 0;
+      if (hdr && /^(absolute|fixed)$/.test(W.getComputedStyle(hdr).position)) {
+        host.style.marginTop = "";
+        var top = host.getBoundingClientRect().top + W.pageYOffset;
+        overlap = Math.max(0, Math.round(hdr.offsetHeight - top));
+      }
+      host.style.marginTop = overlap ? overlap + "px" : "";
       host.style.setProperty("--cea-full-h", Math.max(420, W.innerHeight - h - extra) + "px");
       if (current === "map") mapView.show();
     };
