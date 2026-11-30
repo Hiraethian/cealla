@@ -441,8 +441,12 @@
 .cea.is-single .cea-head { gap: 14px; }
 .cea.is-single-city { --cea-h: clamp(560px, 82vh, 980px); }
 @media (max-width: 900px) {
+  .cea.is-single .cea-head { flex-wrap: nowrap; }
   .cea.is-single .cea-title span { display: inline; }
   .cea .cea-cityname { font-size: 36px; }
+}
+@media (max-width: 480px) {
+  .cea.is-single .cea-title span { display: none; }
 }
 
 /* ==========================================================
