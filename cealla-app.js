@@ -7,13 +7,22 @@
      then this file. Mounts into <div id="cealla-app">.
 
    Mount options (data-attributes on #cealla-app):
-     data-view="map|env|adv"   starting view (default map)
+     data-view="map|env|adv|city"   starting view (default map)
+     data-views="city"         only mount these views (comma list);
+                               one view hides the tab bar. Default: all
+     data-city="ardenfell"     city the Cities view opens on
+     data-atlas="/atlas"       where links to views this embed doesn't
+                               mount (e.g. an environment, from a
+                               city-only embed) should go
+     data-cities="URL|none"    city data file; default: cealla-cities.js
+                               next to this script
      data-fullpage="true"      fill the viewport below the site header
      data-offset="0"           extra px to subtract in full-page mode
      data-header="header#header"  selector for the site header to
                                measure (Squarespace 7.1 default)
 
    Links inside the app look like  #/map/20.13  #/env/slug  #/adv/slug
+   #/city/ardenfell  #/city/ardenfell/the-unending-auction
    and can be shared — opening the page with one jumps straight there.
    ?view=env  or  ?view=adv/slug  does the same, for URL redirects.
 
@@ -30,6 +39,8 @@
 
 var NS = W.CEALLA = W.CEALLA || {};
 var DATA = W.CEALLA_DATA || null;
+/* folder this script was served from — the city data file is found there */
+var SCRIPT_BASE = ((D.currentScript && D.currentScript.src) || "").replace(/[^\/]*$/, "");
 
 /* ============================================================
    CONFIG — edit map settings here. (cealla-data.js may also carry a
@@ -56,6 +67,8 @@ var CONFIG = {
   mask: [],                    // [[colFrom,rowFrom,colTo,rowTo], ...]
 
   linkBase: "/lore/",
+  cityFitMode: "fill",         // city art is portrait: start zoomed to fill
+  atlasPage: "/atlas",
   linkTarget: "_self"
 };
 
@@ -201,6 +214,66 @@ var core = NS.core = (function () {
 })();
 
 /* ============================================================
+   CITIES — reads CEALLA_DATA.cities (cealla-cities.js, written by
+   the City Forge) and ties each city to its environment entry.
+   ============================================================ */
+var cities = NS.cities = (function () {
+  function list() {
+    var d = W.CEALLA_DATA;
+    return (d && Array.isArray(d.cities)) ? d.cities.filter(function (c) { return c && c.slug; }) : [];
+  }
+  function bySlug(slug) {
+    var l = list();
+    for (var i = 0; i < l.length; i++) if (l[i].slug === slug) return l[i];
+    return null;
+  }
+  function samePlace(e, c) {
+    if (e.slug === c.slug || e._id === c.slug) return true;
+    return !!e.link && e.link.replace(/\/+$/, "").toLowerCase() === "/cities/" + c.slug;
+  }
+  /* the environment entry that describes a city (Ardenfell -> "ardenfell") */
+  function envFor(c) {
+    for (var i = 0; i < core.envs.length; i++) if (samePlace(core.envs[i], c)) return core.envs[i];
+    return null;
+  }
+  function forEnv(e) {
+    var l = list();
+    for (var i = 0; i < l.length; i++) if (samePlace(e, l[i])) return l[i];
+    return null;
+  }
+  /* The city's environment names its features by district
+     ("Glasswork Hollow: Unrelenting Excellence"); match them up.
+     "Arden Floating Market" matches "Floating Market: ...". */
+  function districtFeature(c, d) {
+    var e = envFor(c);
+    if (!e || !d || !d.name) return null;
+    var dn = d.name.toLowerCase().trim();
+    var fs = e.features || [];
+    for (var i = 0; i < fs.length; i++) {
+      var full = String(fs[i].name || "");
+      var cut = full.indexOf(":");
+      if (cut < 1) continue;
+      var pre = full.slice(0, cut).trim().toLowerCase();
+      if (pre === dn || dn.slice(-(pre.length + 1)) === " " + pre || pre.slice(-(dn.length + 1)) === " " + dn)
+        return { env: e, feature: fs[i], title: full.slice(cut + 1).trim() };
+    }
+    return null;
+  }
+  function load(src) {
+    return new Promise(function (resolve) {
+      if (list().length || !src) return resolve();
+      var done = false;
+      function fin() { if (!done) { done = true; resolve(); } }
+      var sc = D.createElement("script");
+      sc.src = src; sc.async = true; sc.onload = fin; sc.onerror = fin;
+      setTimeout(fin, 4000);
+      (D.head || D.body).appendChild(sc);
+    });
+  }
+  return { list: list, bySlug: bySlug, envFor: envFor, forEnv: forEnv, districtFeature: districtFeature, load: load };
+})();
+
+/* ============================================================
    BLOCKS — the one Daggerheart stat-block renderer
    ctx: "index" or "popup"
    ============================================================ */
@@ -251,6 +324,8 @@ var blocks = NS.blocks = (function () {
     if (ctx === "popup") acts += routeLink("env/" + e._id, "Open in index", "cea-ghost");
     else if (e.col != null && core.hexByKey[e.col + ":" + e.row] === e)
       acts += routeLink("map/" + hexLabel(e.col, e.row), "View on map", "cea-ghost");
+    var city = cities.forEnv(e);
+    if (city) acts += routeLink("city/" + city.slug, "City map", "cea-ghost");
     if (acts) out += '<div class="cea-actions">' + acts + '</div>';
     return out;
   }
@@ -616,6 +691,179 @@ function createMapView(app) {
 }
 
 /* ============================================================
+   CITY — a city's map with its locales, grouped by district.
+   Same contract as the old city widget: data from cealla-cities.js,
+   a locale's own link wins, then its district's page, then a
+   "write-up pending" stub. Built the first time it's shown.
+   ============================================================ */
+function createCityView(app, startCity) {
+  var root = el("div", "cea-mapview cea-cityview");
+  if (W.innerWidth < 900) root.classList.add("is-collapsed");
+  root.innerHTML =
+    '<div class="cea-canvas"></div>' +
+    '<aside class="cea-panel"><div class="cea-panel-inner">' +
+      '<div class="cea-panel-head" data-r="head"></div>' +
+      '<div class="cea-scroll"><div class="cea-group" data-r="results"></div></div>' +
+    '</div></aside>';
+  function $(r) { return root.querySelector('[data-r="' + r + '"]'); }
+  var canvas = root.querySelector(".cea-canvas");
+  var map = null, city = null, marks = {}, districts = {}, order = [], fit = function () {}, bounds = null;
+
+  function normLink(u) { return /^(\/|https?:\/\/|#)/.test(u) ? u : "/" + u; }
+  function destination(p) {
+    if (p.link) return normLink(p.link);
+    var d = p.district && districts[p.district];
+    return (d && d.link) ? normLink(d.link) : null;
+  }
+
+  function card(p, key) {
+    var d = p.district && districts[p.district];
+    var out = '<div class="cea-pop">' +
+      '<div class="cea-pop-meta"><span>' + esc(d ? d.name : city.name) + '</span><span>' + esc(p.locType || "Locale") + '</span></div>' +
+      '<div class="cea-dh-title">' + p.name + '</div>';
+    if (p.flavor) out += '<p class="cea-dh-flavor">' + p.flavor + '</p>';
+    var df = d && cities.districtFeature(city, d);
+    if (df) out += '<div class="cea-dh-line"><b>Neighborhood feature:</b> ' +
+      routeLink("env/" + df.env._id, esc(df.title || df.feature.name)) +
+      (df.feature.type ? ' <span class="cea-dh-ftype">(' + esc(df.feature.type) + ')</span>' : '') + '</div>';
+    var dest = destination(p);
+    out += '<div class="cea-actions">' + (dest
+      ? '<a class="cea-go" href="' + esc(dest) + '" target="' + esc(CONFIG.linkTarget) + '">' + (d ? "Read about " + esc(d.name) : "Read the full write-up") + '</a>'
+      : '<div class="cea-locked">Write-up pending</div>') + '</div></div>';
+    return out;
+  }
+
+  function renderHead() {
+    var all = cities.list();
+    var env = cities.envFor(city);
+    var n = Object.keys(marks).length;
+    $("head").innerHTML =
+      '<p class="cea-eyebrow">A Cealla Gazetteer</p>' +
+      '<p class="cea-bigcount cea-cityname">' + esc(city.name) + '<small>' + n + ' locale' + (n === 1 ? '' : 's') + ' marked</small></p>' +
+      (env ? '<p class="cea-city-env">' + routeLink("env/" + env._id, "The " + esc(city.name) + " environment") +
+        (env.col != null && core.hexByKey[env.col + ":" + env.row] === env ? ' &middot; ' + routeLink("map/" + hexLabel(env.col, env.row), "On the world map") : '') + '</p>' : '') +
+      (all.length > 1 ? '<select class="cea-search is-slim" data-r="pick" aria-label="Choose a city">' +
+        all.map(function (c) { return '<option value="' + esc(c.slug) + '"' + (c === city ? ' selected' : '') + '>' + esc(c.name) + '</option>'; }).join("") +
+        '</select>' : '') +
+      '<input class="cea-search is-slim" data-r="q" type="search" placeholder="Find a locale" aria-label="Find a locale" autocomplete="off">';
+    var pick = $("pick");
+    if (pick) pick.addEventListener("change", function () { app.router.go("city/" + pick.value); });
+    $("q").addEventListener("input", function (ev) { renderList(ev.target.value); });
+  }
+
+  function renderList(term) {
+    term = (term || "").trim().toLowerCase();
+    var groups = {}, has = false;
+    Object.keys(marks).forEach(function (k) {
+      var m = marks[k], p = m.poi, d = p.district && districts[p.district];
+      var hay = (p.name + " " + (p.locType || "") + " " + (d ? d.name : "") + " " + plainText(p.flavor)).toLowerCase();
+      if (term && hay.indexOf(term) === -1) return;
+      var g = d ? p.district : "";
+      (groups[g] = groups[g] || []).push({ key: k, m: m });
+      has = true;
+    });
+    var res = $("results");
+    if (!has) {
+      res.innerHTML = '<p class="cea-empty-note">' + (term ? 'Nothing marked under that name.' :
+        'No locales marked yet. Add this city’s locales in the City Forge and publish, and they appear here.') + '</p>';
+      return;
+    }
+    var seq = order.filter(function (s) { return groups[s]; });
+    if (groups[""]) seq.push("");
+    res.innerHTML = seq.map(function (g) {
+      var d = g ? districts[g] : null;
+      var df = d && cities.districtFeature(city, d);
+      var items = groups[g].sort(function (a, b) { return a.m.order - b.m.order; });
+      return '<div class="cea-district"><span>' + esc(d ? d.name : (order.length ? "Elsewhere" : city.name)) + '</span>' +
+        (d && d.link ? '<a class="cea-xref" href="' + esc(normLink(d.link)) + '" target="' + esc(CONFIG.linkTarget) + '">Store page</a>' : '') +
+        (df ? routeLink("env/" + df.env._id, "Feature") : '') + '</div>' +
+        items.map(function (x) {
+          return '<button type="button" class="cea-hit" data-route="city/' + esc(city.slug) + '/' + esc(x.key) + '">' + x.m.poi.name +
+            '<u>' + esc(x.m.poi.locType || "Locale") + '</u></button>';
+        }).join("");
+    }).join("");
+  }
+
+  function build(c) {
+    city = c; marks = {}; districts = {}; order = [];
+    (c.districts || []).forEach(function (d) { if (d && d.slug) { districts[d.slug] = d; order.push(d.slug); } });
+    if (map) { map.remove(); map = null; }
+    canvas.innerHTML = '<div class="cea-map"></div>';
+    if (!W.L) { canvas.appendChild(el("div", "cea-nomap", "Map library failed to load")); renderHead(); renderList(""); return; }
+    var L = W.L, w = c.w || 2500, h = c.h || 3233;
+    map = L.map(canvas.firstChild, { crs: L.CRS.Simple, attributionControl: false, zoomControl: true,
+                                     zoomSnap: 0.25, zoomDelta: 0.5, minZoom: -6, maxZoom: 1.5 });
+    map.zoomControl.setPosition("bottomright");
+    bounds = L.latLngBounds([[0, 0], [-h, w]]);
+    if (c.image) L.imageOverlay(c.image, bounds).addTo(map);
+    map.setMaxBounds(bounds.pad(0.25));
+    fit = function () {
+      var contain = map.getBoundsZoom(bounds, false);
+      map.setMinZoom(contain);
+      map.setView(bounds.getCenter(), CONFIG.cityFitMode === "fill" ? map.getBoundsZoom(bounds, true) : contain, { animate: false });
+    };
+    fit();
+    (c.pois || []).forEach(function (p, i) {
+      if (p.x == null || p.y == null) return;
+      var key = p.slug || ("poi-" + (i + 1));
+      var ll = L.latLng(-p.y, p.x);
+      var mk = L.marker(ll, { icon: L.divIcon({ className: "", html: '<div class="cea-pin"></div>',
+        iconSize: [14, 14], iconAnchor: [7, 7], popupAnchor: [0, -8] }) });
+      mk.bindTooltip(p.name, { direction: "top", offset: [0, -9], className: "cea-tip" });
+      mk.bindPopup(function () { return card(p, key); }, { autoPanPadding: [30, 30], maxWidth: 340 });
+      mk.on("popupopen", function () { app.router.replace("city/" + c.slug + "/" + key); });
+      mk.addTo(map);
+      marks[key] = { poi: p, marker: mk, latlng: ll, order: i };
+    });
+    renderHead();
+    renderList("");
+  }
+
+  var slideTimer;
+  root.addEventListener("transitionstart", function (ev) {
+    if (ev.target !== root || !map) return;
+    clearInterval(slideTimer);
+    slideTimer = setInterval(function () { map.invalidateSize({ animate: false }); }, 40);
+  });
+  root.addEventListener("transitionend", function (ev) {
+    if (ev.target !== root || !map) return;
+    clearInterval(slideTimer);
+    map.invalidateSize({ animate: false });
+    map.setMinZoom(map.getBoundsZoom(bounds, false));
+  });
+  W.addEventListener("resize", function () {
+    if (!map || !app.isView("city")) return;
+    map.invalidateSize({ animate: false });
+    map.setMinZoom(map.getBoundsZoom(bounds, false));
+  });
+
+  return {
+    el: root,
+    count: function () { return Object.keys(marks).length; },
+    cityName: function () { return city ? city.name : ""; },
+    /* id: "ardenfell" or "ardenfell/the-unending-auction" */
+    show: function (id) {
+      var parts = (id || "").split("/");
+      var c = cities.bySlug(parts[0]) || (city || cities.bySlug(startCity) || cities.list()[0]);
+      if (!c) { canvas.innerHTML = '<div class="cea-nomap">No city data published yet</div>'; return; }
+      if (c !== city) build(c);
+      else if (map) map.invalidateSize({ animate: false });
+      var key = parts[1];
+      if (key && marks[key] && map) {
+        var m = marks[key];
+        setTimeout(function () {
+          map.setView(m.latlng, Math.max(map.getZoom(), 0), { animate: false });
+          m.marker.openPopup();
+        }, 60);
+      }
+    },
+    hasPoi: function (key) { return !!marks[key]; },
+    setPanel: function (open) { root.classList.toggle("is-collapsed", !open); },
+    panelOpen: function () { return !root.classList.contains("is-collapsed"); }
+  };
+}
+
+/* ============================================================
    APP — shell, tabs, router, full-page sizing
    ============================================================ */
 function mount(host) {
@@ -624,20 +872,39 @@ function mount(host) {
   host.classList.add("cea");
   host.innerHTML = "";
 
+  /* which views this embed carries */
+  var ALL = ["map", "env", "adv"];
+  if (cities.list().length) ALL.push("city");
+  var want = (host.getAttribute("data-views") || "").split(",").map(function (v) { return v.trim(); }).filter(Boolean);
+  var VIEWS = want.length ? ALL.filter(function (v) { return want.indexOf(v) > -1; }) : ALL;
+  if (!VIEWS.length) VIEWS = ["map"];
+  var single = VIEWS.length === 1;
+  var atlas = host.getAttribute("data-atlas") || CONFIG.atlasPage;
+  var startCity = host.getAttribute("data-city") || "";
+  if (single) host.classList.add("is-single", "is-single-" + VIEWS[0]);
+
+  var TAB = {
+    map: function () { return 'Map'; },
+    env: function () { return 'Environments<sup>' + core.envs.length + '</sup>'; },
+    adv: function () { return 'Adversaries<sup>' + core.advs.length + '</sup>'; },
+    city: function () { var n = cities.list().length; return (n === 1 ? esc(cities.list()[0].name) : 'Cities<sup>' + n + '</sup>'); }
+  };
+
   /* ---- header ---- */
   var head = el("header", "cea-head");
+  var firstCity = cities.bySlug(startCity) || cities.list()[0];
+  var title = single && VIEWS[0] === "city" && firstCity ? firstCity.name : CONFIG.title;
+  var subtitle = single && VIEWS[0] === "city" ? "A Cealla Gazetteer" : CONFIG.subtitle;
   head.innerHTML =
-    '<div class="cea-title"><b>' + esc(CONFIG.title) + '</b><span>' + esc(CONFIG.subtitle) + '</span></div>' +
-    '<nav class="cea-tabs" role="tablist">' +
-      '<button type="button" class="cea-tab" role="tab" data-route="map">Map</button>' +
-      '<button type="button" class="cea-tab" role="tab" data-route="env">Environments<sup>' + core.envs.length + '</sup></button>' +
-      '<button type="button" class="cea-tab" role="tab" data-route="adv">Adversaries<sup>' + core.advs.length + '</sup></button>' +
-    '</nav>' +
+    '<div class="cea-title"><b>' + esc(title) + '</b><span>' + esc(subtitle) + '</span></div>' +
+    (single ? '' : '<nav class="cea-tabs" role="tablist">' + VIEWS.map(function (v) {
+      return '<button type="button" class="cea-tab" role="tab" data-route="' + v + '">' + TAB[v]() + '</button>';
+    }).join("") + '</nav>') +
     '<div class="cea-head-right">' +
       '<span class="cea-head-count"></span>' +
       '<button type="button" class="cea-btn cea-paneltab" aria-expanded="false" hidden>' +
         '<svg width="9" height="11" viewBox="0 0 9 11" aria-hidden="true"><path d="M7 1 2 5.5 7 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
-        'Survey log</button>' +
+        '<span>Survey log</span></button>' +
     '</div>';
   host.appendChild(head);
   var views = el("div", "cea-views");
@@ -647,14 +914,15 @@ function mount(host) {
 
   /* ---- router ---- */
   var current = null;
-  var VIEWS = ["map", "env", "adv"];
   function parse(h) {
-    var m = /^#\/(map|env|adv)(?:\/(.+))?$/.exec(h || "");
+    var m = /^#\/(map|env|adv|city)(?:\/(.+))?$/.exec(h || "");
     return m ? { view: m[1], id: m[2] ? decodeURIComponent(m[2]) : null } : null;
   }
   app.router = {
     go: function (route, push) {
       var r = parse("#/" + route); if (!r) return;
+      /* a view this embed doesn't carry lives on the Atlas page */
+      if (VIEWS.indexOf(r.view) === -1) { if (atlas) W.location.href = atlas + "#/" + route; return; }
       show(r.view, r.id);
       if (push !== false && location.hash !== "#/" + route) history.pushState(null, "", "#/" + route);
     },
@@ -664,9 +932,10 @@ function mount(host) {
   };
   app.isView = function (v) { return current === v; };
 
-  /* ---- views (map built lazily on first show) ---- */
-  var mapView = createMapView(app);
-  var envIndex = createIndex({
+  /* ---- views (maps built lazily on first show) ---- */
+  var mapView = VIEWS.indexOf("map") > -1 ? createMapView(app) : null;
+  var cityView = VIEWS.indexOf("city") > -1 ? createCityView(app, startCity) : null;
+  var envIndex = VIEWS.indexOf("env") > -1 ? createIndex({
     title: "Environments of " + esc(CONFIG.title), sub: "Field Records",
     placeholder: "Search by name, adversary, or feature…",
     items: core.envs, types: ENV_TYPES, typeKey: "envType",
@@ -680,8 +949,8 @@ function mount(host) {
     },
     block: function (e) { return blocks.env(e, "index"); },
     onToggle: function (e, open) { app.router.replace(open ? "env/" + e._id : "env"); }
-  });
-  var advIndex = createIndex({
+  }) : null;
+  var advIndex = VIEWS.indexOf("adv") > -1 ? createIndex({
     title: "Adversaries of " + esc(CONFIG.title), sub: "Field Records",
     placeholder: "Search by name, motive, or feature…",
     items: core.advs, types: ADV_TYPES, typeKey: "advType",
@@ -694,19 +963,31 @@ function mount(host) {
     },
     block: function (a) { return blocks.adv(a); },
     onToggle: function (a, open) { app.router.replace(open ? "adv/" + a._id : "adv"); }
-  });
+  }) : null;
+  var VIEW_OBJ = { map: mapView, env: envIndex, adv: advIndex, city: cityView };
 
   var panes = {};
-  [["map", mapView.el], ["env", envIndex.el], ["adv", advIndex.el]].forEach(function (p) {
+  VIEWS.forEach(function (name) {
     var v = el("section", "cea-view");
-    v.setAttribute("data-view", p[0]);
-    v.appendChild(p[1]);
+    v.setAttribute("data-view", name);
+    v.appendChild(VIEW_OBJ[name].el);
     views.appendChild(v);
-    panes[p[0]] = v;
+    panes[name] = v;
   });
 
+  function panelView() { return current === "map" ? mapView : current === "city" ? cityView : null; }
+  function syncPanelBtn() {
+    var pv = panelView();
+    panelBtn.hidden = !pv;
+    if (!pv) return;
+    panelBtn.querySelector("span").textContent = current === "city" ? "Legend" : "Survey log";
+    var open = pv.panelOpen();
+    host.classList.toggle("map-collapsed", !open);
+    panelBtn.setAttribute("aria-expanded", String(open));
+  }
+
   function show(view, id) {
-    if (VIEWS.indexOf(view) === -1) view = "map";
+    if (VIEWS.indexOf(view) === -1) view = VIEWS[0];
     current = view;
     VIEWS.forEach(function (v) { panes[v].classList.toggle("is-on", v === view); });
     [].slice.call(head.querySelectorAll(".cea-tab")).forEach(function (t) {
@@ -714,11 +995,6 @@ function mount(host) {
       t.classList.toggle("is-on", on);
       t.setAttribute("aria-selected", on ? "true" : "false");
     });
-    panelBtn.hidden = view !== "map";
-    headCount.innerHTML = view === "map"
-      ? '<em>' + mapView.done + '</em> / ' + mapView.total + ' charted'
-      : view === "env" ? '<em>' + core.envs.length + '</em> environments'
-      : '<em>' + core.advs.length + '</em> adversaries';
 
     if (view === "map") {
       mapView.show();
@@ -726,13 +1002,23 @@ function mount(host) {
         var m = /^(\d+)\.(\d+)$/.exec(id);
         if (m) setTimeout(function () { mapView.focus(+m[1], +m[2]); }, 60);
       }
+    } else if (view === "city") {
+      cityView.show(id || startCity);
     } else if (id) {
       (view === "env" ? envIndex : advIndex).focus(id);
     }
+
+    headCount.innerHTML = view === "map"
+      ? '<em>' + mapView.done + '</em> / ' + mapView.total + ' charted'
+      : view === "env" ? '<em>' + core.envs.length + '</em> environments'
+      : view === "adv" ? '<em>' + core.advs.length + '</em> adversaries'
+      : '<em>' + cityView.count() + '</em> locales marked';
+    if (single && view === "city") head.querySelector(".cea-title b").textContent = cityView.cityName() || title;
+    syncPanelBtn();
   }
 
   /* one delegated handler for every in-app link: tabs, cross-refs,
-     panel list, popups. Capture phase so Leaflet can't swallow it. */
+     panel lists, popups. Capture phase so Leaflet can't swallow it. */
   host.addEventListener("click", function (ev) {
     var t = ev.target.closest && ev.target.closest("[data-route]");
     if (!t || !host.contains(t)) return;
@@ -743,23 +1029,27 @@ function mount(host) {
   }, true);
 
   panelBtn.addEventListener("click", function () {
-    var open = !mapView.panelOpen();
-    mapView.setPanel(open);
-    host.classList.toggle("map-collapsed", !open);
-    panelBtn.setAttribute("aria-expanded", String(open));
+    var pv = panelView(); if (!pv) return;
+    pv.setPanel(!pv.panelOpen());
+    syncPanelBtn();
   });
-  host.classList.add("map-collapsed");
 
   /* #/env/slug wins; otherwise ?view=env/slug (for URL redirects, which
-     Squarespace may not let carry a #); otherwise data-view */
+     Squarespace may not let carry a #); a bare #locale-slug on a city
+     embed opens that locale (the old city widget's links); otherwise
+     data-view */
   function fromLocation() {
     var r = parse(location.hash);
     if (!r && !current) {
       var qv = /[?&]view=([^&#]+)/.exec(location.search);
       if (qv) r = parse("#/" + decodeURIComponent(qv[1]));
     }
-    if (r) show(r.view, r.id);
-    else if (!current) show(host.getAttribute("data-view") || "map");
+    if (!r && cityView && /^#[^\/]/.test(location.hash)) {
+      var c = cities.bySlug(startCity) || cities.list()[0];
+      if (c) r = { view: "city", id: c.slug + "/" + decodeURIComponent(location.hash.slice(1)) };
+    }
+    if (r && VIEWS.indexOf(r.view) > -1) show(r.view, r.id);
+    else if (!current) show(host.getAttribute("data-view") || VIEWS[0]);
   }
   W.addEventListener("popstate", fromLocation);
   W.addEventListener("hashchange", fromLocation);
@@ -784,6 +1074,7 @@ function mount(host) {
       host.style.marginTop = overlap ? overlap + "px" : "";
       host.style.setProperty("--cea-full-h", Math.max(420, W.innerHeight - h - extra) + "px");
       if (current === "map") mapView.show();
+      if (current === "city") cityView.show();
     };
     size();
     W.addEventListener("resize", size);
@@ -807,7 +1098,11 @@ NS.mount = mount;
 
 function boot() {
   var host = D.getElementById("cealla-app");
-  if (host) mount(host);
+  if (!host) return;
+  var src = host.getAttribute("data-cities");
+  if (src == null) src = SCRIPT_BASE ? SCRIPT_BASE + "cealla-cities.js" : "";
+  if (src === "none") src = "";
+  cities.load(src).then(function () { mount(host); });
 }
 if (D.readyState === "loading") D.addEventListener("DOMContentLoaded", boot);
 else boot();
