@@ -601,7 +601,9 @@ function createMapView(app) {
     focus: function (col, row) {
       var s = shapes[col + ":" + row];
       if (!s) return false;
-      map.setView(s.latlng, Math.max(map.getZoom(), -0.25), { animate: true });
+      /* jump without animation so the popup's auto-pan can run;
+         panning and opening at the same time left tall popups clipped */
+      map.setView(s.latlng, Math.max(map.getZoom(), -0.25), { animate: false });
       s.poly.openPopup();
       return true;
     },

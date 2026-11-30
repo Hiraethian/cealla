@@ -226,7 +226,7 @@
 .cea .leaflet-popup-tip { background: var(--paper); border: 1px solid var(--ink); box-shadow: none; }
 .cea .leaflet-popup-close-button { color: var(--ink) !important; font-size: 22px; padding: 6px 8px 0 0 !important; }
 .cea .leaflet-popup-close-button:hover { color: var(--ochre) !important; }
-.cea-pop { padding: 14px 16px 16px; max-height: 60vh; overflow-y: auto; }
+.cea-pop { padding: 14px 16px 16px; max-height: 52vh; overflow-y: auto; }
 .cea-pop-meta {
   display: flex; justify-content: space-between; gap: 10px;
   font-family: var(--mono); font-size: 10.5px; letter-spacing: .12em;
