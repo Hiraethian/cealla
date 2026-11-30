@@ -24,6 +24,8 @@
   --rule-soft: rgba(25,21,23,.22);
   --ochre:     #896d1f;   /* site accent (kickers, newsletter heading) */
   --ochre-2:   #a8892f;
+  --red:       #b3261e;   /* printer's red: city locale pins */
+  --red-2:     #d03a2a;
   --on-ink:    #eae3d7;
 
   --head: "Bebas Neue", "Oswald", "Arial Narrow", Impact, sans-serif;
@@ -406,11 +408,11 @@
    CITY VIEW — locale pins, district legend, city-only embed
    ========================================================== */
 .cea-pin {
-  width: 14px; height: 14px; background: var(--ochre);
+  width: 14px; height: 14px; background: var(--red);
   border: 1.5px solid var(--ink); box-shadow: 2px 2px 0 var(--ink);
   cursor: pointer; transition: transform .14s ease, box-shadow .14s ease, background .14s ease;
 }
-.cea-pin:hover { transform: translate(-1px,-1px) scale(1.15); box-shadow: 3px 3px 0 var(--ink); background: var(--ochre-2); }
+.cea-pin:hover { transform: translate(-1px,-1px) scale(1.15); box-shadow: 3px 3px 0 var(--ink); background: var(--red-2); }
 .cea .cea-tip {
   background: var(--paper) !important; color: var(--ink) !important;
   border: 1px solid var(--ink) !important; border-radius: 0 !important;
