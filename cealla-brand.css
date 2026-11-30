@@ -1,0 +1,43 @@
+/* ==========================================================
+   CEALLA — BRAND LAYER (Calamity Punk Publishing)
+   For the unified app. Load AFTER cealla-app.css.
+   Image files live next to this file; URLs are relative, so
+   they resolve wherever this file is served from.
+
+   Fonts: display type stays Cinzel (set in cealla-app.css).
+   To switch to Caslon Antique later, add the .ttf files beside
+   this file, restore the @font-face blocks from the old brand
+   layer, and set  .cea { --disp2: "Caslon Antique", Georgia, serif; }
+   ========================================================== */
+
+/* ---------- CPP seal in the app header ----------
+   The logo art is dark grey; invert + brighten renders it as the
+   white seal on the navy theme. */
+.cea-title::before {
+  content: ""; display: inline-block; width: 26px; height: 26px;
+  margin-right: 2px; vertical-align: -7px; flex: none;
+  background: url("cpp-logo.png") center/contain no-repeat;
+  filter: invert(1) brightness(1.7) opacity(.92);
+}
+
+/* ---------- index headers: centred seal, title, divider ---------- */
+.cea .cea-ix-head { text-align: center; border-bottom: none !important; padding-bottom: 0 !important; }
+.cea-ix-head::before {
+  content: ""; display: block; width: 74px; height: 74px; margin: 0 auto 12px;
+  background: url("cpp-logo.png") center/contain no-repeat;
+  filter: invert(1) brightness(1.7) opacity(.92);
+}
+.cea-ix-head::after {
+  content: ""; display: block; height: 42px; margin: 12px auto 0;
+  background: url("cpp-divider-white.png") center/auto 100% no-repeat;
+  opacity: .85;
+}
+
+/* ---------- drafting-grid texture wash over the two index tabs ----------
+   Sits on the non-scrolling view box so it covers the whole panel;
+   the map tab is left clean. */
+.cea-view[data-view="env"]::after, .cea-view[data-view="adv"]::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: url("cpp-texture-light.png") top left/540px auto repeat;
+  opacity: .05;
+}
